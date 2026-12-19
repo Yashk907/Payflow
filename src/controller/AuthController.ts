@@ -2,6 +2,7 @@ import bcrypt from "bcrypt";
 import db from "../db/config/knex.js";
 import { AppError } from "../utils/appError.js";
 import { generateKey } from "../utils/ApiKey.js";
+import { createLedgerAccount } from "../services/ledgerService.js";
 
 type MerchantRow = {
   id: string;
@@ -37,6 +38,9 @@ const merchantSignUp = async (input: {
           key_prefix: apiKey.prefix_key,
           key_hash: apiKey.keyHash,
         });
+
+        await createLedgerAccount("merchant",trx,merchant[0].id);
+        
         return merchant;
       },
     );

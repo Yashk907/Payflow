@@ -1,10 +1,15 @@
 import { fetchPaymentStatus } from "./bankService.js";
 import { canTransition, transitionPayment } from "./stateMachine.js";
-import type { PaymentStatus } from "../types/payment.js";
+import type { Payment, PaymentStatus } from "../types/payment.js";
 import db from "../db/config/knex.js";
 import type { Knex } from "knex";
+import { postLedgerTrans } from "./ledgerService.js";
 
-export const reconcilePayment = async (reference: string, order_id: string,trx? : Knex.Transaction) => {
+export const reconcilePayment = async (
+  reference: string,
+  order_id: string,
+  trx?: Knex.Transaction,
+) => {
   let PaymentStatus = await fetchPaymentStatus(reference);
   let status: PaymentStatus;
   if (!PaymentStatus) status = "unknown";
@@ -31,7 +36,7 @@ export const reconcilePayment = async (reference: string, order_id: string,trx? 
     // read version for the guard
     const current = await tx("payments")
       .where("id", reference)
-      .first("status", "version");
+      .first("id", "amount", "status", "version");
     if (!current || !canTransition(current.status, status)) return false;
 
     const paymentUpdated = await tx("payments")
@@ -39,6 +44,22 @@ export const reconcilePayment = async (reference: string, order_id: string,trx? 
       .update({ status, version: tx.raw("version + 1") });
     // changed by another service
     if (paymentUpdated === 0) return false;
+    //add entry in ledger
+
+    if (status === "captured") {
+      const orders = await tx("orders")
+        .where("id", order_id)
+        .first("merchant_id");
+
+      if (!orders)
+        throw new Error(`order ${order_id} not found for payment ${reference}`);
+      const payment: Payment = {
+        id: current.id,
+        status: current.status,
+        amount: current.amount,
+      };
+      await postLedgerTrans(payment, "payment", orders.merchant_id, tx);
+    }
 
     await tx("orders").update("status", status).where("id", order_id);
     return true;

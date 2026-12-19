@@ -1,9 +1,13 @@
 import db from "../db/config/knex.js";
 import { createPaymentAtBank } from "../services/bankService.js";
 import { AppError } from "../utils/appError.js";
-import type { CreatePaymentResult, Payment, PaymentRequest } from "../types/payment.js";
+import type {
+  CreatePaymentResult,
+  Payment,
+  PaymentRequest,
+} from "../types/payment.js";
 import { reconcilePayment } from "../services/Reconcillation.js";
-
+import { postLedgerTrans } from "../services/ledgerService.js";
 
 const PAYMENT_COLUMNS = ["id", "status", "amount"];
 
@@ -14,7 +18,6 @@ const createPayment = async (
   merchantId: string,
   input: PaymentRequest,
 ): Promise<CreatePaymentResult> => {
-
   const step = await db.transaction(async (trx) => {
     const order = await trx("orders")
       .select("id", "status", "amount")
@@ -28,16 +31,21 @@ const createPayment = async (
     }
 
     // a failed payment doesn't block a retry; anything else does
-    const existingRow: (Payment & { created_at: Date }) | undefined = await trx("payments")
+    const existingRow: (Payment & { created_at: Date }) | undefined = await trx(
+      "payments",
+    )
       .where("order_id", input.orderId)
       .whereNot("status", "failed")
       .first([...PAYMENT_COLUMNS, "created_at"]);
     // created_at is not returned to the API
-    const { created_at, ...existing } = existingRow ?? ({} as Partial<Payment & { created_at: Date }>);
+    const { created_at, ...existing } =
+      existingRow ?? ({} as Partial<Payment & { created_at: Date }>);
 
     if (existingRow) {
       if (existing.status === "captured" || existing.status === "refunded") {
-        await trx("orders").update("status", "captured").where("id", input.orderId);
+        await trx("orders")
+          .update("status", "captured")
+          .where("id", input.orderId);
         throw new AppError(409, "payment_status", "order is already paid");
       }
       // reconcile after commit, outside the lock
@@ -63,11 +71,16 @@ const createPayment = async (
       } catch (err) {
         console.error(`Reconcile failed for payment ${current.id}`, err);
       }
-      current = (await db("payments").where("id", current.id).first(PAYMENT_COLUMNS)) ?? current;
+      current =
+        (await db("payments").where("id", current.id).first(PAYMENT_COLUMNS)) ??
+        current;
       // failed: retry with a new payment
       if (current.status === "failed") return createPayment(merchantId, input);
     }
-    return { httpStatus: current.status === "captured" ? 201 : 202, payment: current };
+    return {
+      httpStatus: current.status === "captured" ? 201 : 202,
+      payment: current,
+    };
   }
 
   const payment = step.created!;
@@ -79,15 +92,29 @@ const createPayment = async (
   if (bankResult === null) {
     const current = await db.transaction(async (trx) => {
       const [row]: Payment[] = await trx("payments")
-        .update({ status: "unknown", bank_ref: payment.id, version: trx.raw("version + 1") })
+        .update({
+          status: "unknown",
+          bank_ref: payment.id,
+          version: trx.raw("version + 1"),
+        })
         .where({ id: payment.id, status: "created" })
         .returning(PAYMENT_COLUMNS);
       // already moved by reconcile
-      if (!row) return (await trx("payments").where("id", payment.id).first(PAYMENT_COLUMNS)) ?? payment;
-      await trx("orders").update("status", "unknown").where("id", input.orderId);
+      if (!row)
+        return (
+          (await trx("payments")
+            .where("id", payment.id)
+            .first(PAYMENT_COLUMNS)) ?? payment
+        );
+      await trx("orders")
+        .update("status", "unknown")
+        .where("id", input.orderId);
       return row;
     });
-    return { httpStatus: current.status === "captured" ? 201 : 202, payment: current };
+    return {
+      httpStatus: current.status === "captured" ? 201 : 202,
+      payment: current,
+    };
   }
 
   if (bankResult.status === "declined") {
@@ -102,27 +129,49 @@ const createPayment = async (
       .returning(PAYMENT_COLUMNS);
     if (!failed) {
       // settled by reconcile
-      const current = await db("payments").where("id", payment.id).first(PAYMENT_COLUMNS);
+      const current = await db("payments")
+        .where("id", payment.id)
+        .first(PAYMENT_COLUMNS);
       if (current && current.status !== "failed") {
-        return { httpStatus: current.status === "captured" ? 201 : 202, payment: current };
+        return {
+          httpStatus: current.status === "captured" ? 201 : 202,
+          payment: current,
+        };
       }
     }
     // order stays `created` so the customer can retry
-    throw new AppError(402, "payment_declined", bankResult.reason ?? "Payment was declined");
+    throw new AppError(
+      402,
+      "payment_declined",
+      bankResult.reason ?? "Payment was declined",
+    );
   }
 
   const captured = await db.transaction(async (trx) => {
     const [row]: Payment[] = await trx("payments")
-      .update({ status: "captured", bank_ref: bankResult.ref, version: trx.raw("version + 1") })
+      .update({
+        status: "captured",
+        bank_ref: bankResult.ref,
+        version: trx.raw("version + 1"),
+      })
       .where({ id: payment.id, status: "created" })
       .returning(PAYMENT_COLUMNS);
     // already moved by reconcile
-    if (!row) return (await trx("payments").where("id", payment.id).first(PAYMENT_COLUMNS)) ?? payment;
+    if (!row)
+      return (
+        (await trx("payments")
+          .where("id", payment.id)
+          .first(PAYMENT_COLUMNS)) ?? payment
+      );
     await trx("orders").update("status", "captured").where("id", input.orderId);
+    await postLedgerTrans(row, "payment", merchantId, trx);
     return row;
   });
 
-  return { httpStatus: captured.status === "captured" ? 201 : 202, payment: captured };
+  return {
+    httpStatus: captured.status === "captured" ? 201 : 202,
+    payment: captured,
+  };
 };
 
 export { createPayment };

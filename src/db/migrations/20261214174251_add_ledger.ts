@@ -15,7 +15,6 @@ export async function up(knex: Knex): Promise<void> {
   await knex.schema.createTable("ledger_transactions", (t) => {
     t.uuid("id").primary().defaultTo(knex.raw("gen_random_uuid()"));
     t.enu("type", ["payment", "refund", "settlement"]).notNullable();
-    t.enu("status", ["pending", "posted", "failed"]).notNullable();
     t.uuid("merchant_id").references("id").inTable("merchants").notNullable();
     t.uuid("payment_id").references("id").inTable("payments").unique();
     t.bigInteger("amount").notNullable();

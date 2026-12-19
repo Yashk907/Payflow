@@ -30,5 +30,7 @@ export type PaymentRequest = {
   paymentMethod?: string;
 };
 
+export type PaymentType = "payment" | "refund" | "settlement";
+
 // httpStatus: 201 = captured, 202 = outcome still unknown
 export type CreatePaymentResult = { httpStatus: 201 | 202; payment: Payment };
