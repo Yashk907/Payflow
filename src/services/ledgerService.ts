@@ -19,6 +19,10 @@ export const postLedgerTrans = async (
   const fees = Math.round((payment.amount * feesBps) / 10000) + fixedFee;
   const merchantAmount = payment.amount - fees;
 
+  if (merchantAmount <= 0)
+    throw new Error(
+      `fees ${fees} exceed payment ${payment.id} amount ${payment.amount}`,
+    );
   const gateway_holding_id = await getAccountId("gateway_holding", trx);
   const platform_fees_id = await getAccountId("platform_fees", trx);
   const merchant_id = await getAccountId("merchant", trx, merchantId);
@@ -32,26 +36,19 @@ export const postLedgerTrans = async (
     })
     .returning("id");
 
-  await trx("ledger_entries").insert([
+  const entries = [
     {
-      transaction_id: txn.id,
       direction: "debit",
       amount: payment.amount,
       account_id: gateway_holding_id,
     },
-    {
-      transaction_id: txn.id,
-      direction: "credit",
-      amount: fees,
-      account_id: platform_fees_id,
-    },
-    {
-      transaction_id: txn.id,
-      direction: "credit",
-      amount: merchantAmount,
-      account_id: merchant_id,
-    },
-  ]);
+    { direction: "credit", amount: fees, account_id: platform_fees_id },
+    { direction: "credit", amount: merchantAmount, account_id: merchant_id },
+  ]
+    .filter((e) => e.amount > 0)
+    .map((e) => ({ ...e, transaction_id: txn.id }));
+
+  await trx("ledger_entries").insert(entries);
 };
 
 const getAccountId = async (
