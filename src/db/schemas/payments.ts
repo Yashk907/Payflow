@@ -7,6 +7,6 @@ const paymentReqSchema =  z.object({
     paymentMethod : z.string().optional()
 });
 
+const paymentIdSchena = z.uuid();
 
-
-export {paymentReqSchema};
+export {paymentReqSchema,paymentIdSchena};

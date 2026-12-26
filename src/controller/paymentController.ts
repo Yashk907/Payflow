@@ -5,6 +5,7 @@ import type {
   CreatePaymentResult,
   Payment,
   PaymentRequest,
+  PaymentRow,
 } from "../types/payment.js";
 import { reconcilePayment } from "../services/Reconcillation.js";
 import { postLedgerTrans } from "../services/ledgerService.js";
@@ -179,4 +180,19 @@ const createPayment = async (
   };
 };
 
-export { createPayment };
+const getPaymentInfo = async(
+  paymentId : string,
+  merchantId : string
+)=>{
+  const payment = await db('payments as p')
+  .join("orders as o",'p.order_id','o.id')
+  .select('p.id', 'p.status', 'p.amount', 'p.failure_reason')
+  .where("o.merchant_id",merchantId)
+  .where("p.id",paymentId)
+  .first();
+
+  if(!payment) throw new AppError(404,'payment_not_exists',`This payment ${paymentId} not exist`);
+  return payment;
+}
+
+export { createPayment,getPaymentInfo };
