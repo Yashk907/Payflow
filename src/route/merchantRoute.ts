@@ -6,7 +6,8 @@ import {
 import merchantSchema from "../db/schemas/merchant.js";
 import Jwt from "jsonwebtoken";
 import { merchantAuthMiddleware } from "../middleware/merchantAuth.js";
-import { disableMerchantStatus, enableMerchantStatus } from "../controller/merchantController.js";
+import { disableMerchantStatus, enableMerchantStatus, getMerchantBalance } from "../controller/merchantController.js";
+import { success } from "zod";
 
 const merchantRouter = express.Router();
 
@@ -77,4 +78,20 @@ merchantRouter.post(
     });
   },
 );
+
+merchantRouter.get(
+  "/getBalance",
+  merchantAuthMiddleware,
+  async (req,res) =>{
+     if (!req.merchant?.id) {
+      throw Error("merchnat is missing!");
+    }
+    const balance = await getMerchantBalance(req.merchant.id);
+
+    return res.status(200).json({
+      success : true,
+      balance : balance
+    })
+  }
+)
 export default merchantRouter;

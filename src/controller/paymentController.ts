@@ -8,6 +8,7 @@ import type {
 } from "../types/payment.js";
 import { reconcilePayment } from "../services/Reconcillation.js";
 import { postLedgerTrans } from "../services/ledgerService.js";
+import { calculateAmount } from "../utils/fees.js";
 
 const PAYMENT_COLUMNS = ["id", "status", "amount"];
 
@@ -28,6 +29,10 @@ const createPayment = async (
     if (!order) throw new AppError(404, "not_found", "Order not found");
     if (order.status === "captured" || order.status === "refunded") {
       throw new AppError(409, "payment_status", "order is already paid");
+    }
+
+    if(calculateAmount(order.amount).merchantAmount<=0){
+      throw new AppError(400,"small_amount","amount is too small!!");
     }
 
     // a failed payment doesn't block a retry; anything else does

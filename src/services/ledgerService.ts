@@ -1,23 +1,20 @@
 import { Payment, PaymentType } from "../types/payment.js";
 import { LedgerAccountRow, ledgerAccountType } from "../types/accounts.js";
-import db from "../db/config/knex.js";
 import { Knex } from "knex";
-import { string } from "zod";
+import { calculateAmount } from "../utils/fees.js";
+
 
 export const postLedgerTrans = async (
   payment: Payment,
   paymenttype: PaymentType,
   merchantId: string,
   trx: Knex.Transaction,
-  feesBps = 200,
-  fixedFee = 0,
 ) => {
   //take the amount in gatway_holding
   //credit fees to fees
   //credit remaining to respective merchant
   //input knex transaction,merchantId,amount,
-  const fees = Math.round((payment.amount * feesBps) / 10000) + fixedFee;
-  const merchantAmount = payment.amount - fees;
+  const { fees, merchantAmount } = calculateAmount(payment.amount);
 
   if (merchantAmount <= 0)
     throw new Error(
@@ -97,3 +94,4 @@ export const createLedgerAccount = async (
 
   return row[0].id;
 };
+
