@@ -8,4 +8,5 @@ const merchantSchema = z.object({
     })
 })
 
+export const apikeyidSchema = z.string();
 export default merchantSchema;

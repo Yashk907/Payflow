@@ -3,11 +3,16 @@ import {
   merchantSignUp,
   merchantSignIn,
 } from "../controller/AuthController.js";
-import merchantSchema from "../db/schemas/merchant.js";
+import merchantSchema, { apikeyidSchema } from "../db/schemas/merchant.js";
 import Jwt from "jsonwebtoken";
 import { merchantAuthMiddleware } from "../middleware/merchantAuth.js";
-import { disableMerchantStatus, enableMerchantStatus, getMerchantBalance } from "../controller/merchantController.js";
+import {
+  disableMerchantStatus,
+  enableMerchantStatus,
+  getMerchantBalance,
+} from "../controller/merchantController.js";
 import { success } from "zod";
+import { createApiKey, listKey, revokeKey } from "../controller/ApiKeysController.js";
 
 const merchantRouter = express.Router();
 
@@ -79,19 +84,53 @@ merchantRouter.post(
   },
 );
 
-merchantRouter.get(
-  "/getBalance",
-  merchantAuthMiddleware,
-  async (req,res) =>{
-     if (!req.merchant?.id) {
-      throw Error("merchnat is missing!");
-    }
-    const balance = await getMerchantBalance(req.merchant.id);
-
-    return res.status(200).json({
-      success : true,
-      balance : balance
-    })
+merchantRouter.get("/getBalance", merchantAuthMiddleware, async (req, res) => {
+  if (!req.merchant?.id) {
+    throw Error("merchnat is missing!");
   }
-)
+  const balance = await getMerchantBalance(req.merchant.id);
+
+  return res.status(200).json({
+    success: true,
+    balance: balance,
+  });
+});
+
+merchantRouter.post(
+  "/createApiKey",
+  merchantAuthMiddleware,
+  async (req, res) => {
+    if (!req.merchant?.id) throw Error("merchant is missing!!");
+    const apikey = await createApiKey(req.merchant.id);
+    return res.status(201).send({
+      success: true,
+      apikey,
+    });
+  },
+);
+
+merchantRouter.post(
+  "/revokeApiKey",
+  merchantAuthMiddleware,
+  async (req, res) => {
+    const key = apikeyidSchema.parse(req.body.key);
+
+    if (!req.merchant?.id) throw Error("merchant is missing!!");
+    const revoked = await revokeKey(key,req.merchant.id);
+    return res.status(200).send({
+      success: true,
+      revoked
+    });
+  },
+);
+
+merchantRouter.get("/getKeyList",merchantAuthMiddleware,async(req,res)=>{
+    if (!req.merchant?.id) throw Error("merchant is missing!!");
+    const keys = await listKey(req.merchant.id);
+    return res.status(200).send({
+      success: true,
+      keys : keys
+    });
+})
+
 export default merchantRouter;
